@@ -19,7 +19,8 @@ try {
   console.log(`Safari ${s.capabilities.browserVersion}, ${sh('sw_vers -productVersion')}, ${page}, gpu: ${await js('return !!navigator.gpu')}\n\n| After | Leftover files | Their size |\n|---|---|---|`); look('nothing yet')
   for (const t of tests) {
     const how = await js(press, [t]); if (how !== 'ok') { bad++; console.log(`| ${t}: ${how} | | |`); continue } let r; do { await sleep(1); r = JSON.parse(await js(state)) } while (r.busy)
-    const good = /test-success/.test(r.cls), none = /test-unsupported/.test(r.cls); if (!good && !none) bad++; await sleep(2); if (look(`${t}: ${good ? 'passed' : none ? 'skipped, ' + r.text : 'FAILED, ' + r.text}`)) bad++
+    const good = /test-success/.test(r.cls), none = /test-unsupported/.test(r.cls); if (!good) bad++; await sleep(2);      // a skipped test shows nothing
+    if (look(`${t}: ${good ? 'passed' : none ? 'skipped, ' + r.text : 'FAILED, ' + r.text}`)) bad++
   }
   await call('POST', at + '/url', { url: 'https://lostbeard.github.io/safari-opfs-leftover-files/' }); await sleep(3)
   await call('POST', at + '/execute/async', { script: `const done = arguments[arguments.length - 1]; writeWithCreateWritable(50).then(done, e => done(String(e)))`, args: [] }); await sleep(2); if (look('control: createWritable(), 50 MB') !== 1) bad++
