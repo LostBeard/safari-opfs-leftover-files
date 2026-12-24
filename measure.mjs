@@ -16,9 +16,11 @@ function look(what) {
   return l
 }
 console.log(`${sh('sw_vers -productName')} ${sh('sw_vers -productVersion')} (${sh('sw_vers -buildVersion')}), ${sh('safaridriver --version')}, ${MB} MB a write\n`)
-const driver = spawn('safaridriver', ['-p', String(port)], { stdio: 'ignore' }); await sleep(2)
+const driver = spawn('safaridriver', ['-p', String(port)], { stdio: ['ignore', 'inherit', 'inherit'] }); driver.on('exit', c => console.log(`safaridriver ended with ${c}`))
 // not fetch: it gives up after 5 minutes, and a simulator can take longer to answer for the first time
 const call = (method, path, body) => new Promise((done, fail) => { const q = http.request({ host: 'localhost', port, path, method, headers: { 'content-type': 'application/json' } }, r => { let t = ''; r.on('data', d => t += d).on('end', () => { const v = JSON.parse(t || '{}').value; v?.error ? fail(new Error(`${v.error}: ${v.message}`)) : done(v) }) }); q.on('error', fail); q.end(body && JSON.stringify(body)) })
+// a Mac that is busy with a simulator takes a while to start it
+for (let i = 0; ; i++) { try { await call('GET', '/status'); break } catch (e) { if (i === 60) { console.log(`safaridriver does not answer: ${e.code ?? e.message}`); process.exit(1) } await sleep(1) } }
 let session
 const open = async () => { session = `/session/${(await call('POST', '/session', { capabilities: { alwaysMatch: ios ? { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': process.env.IOS } : { browserName: 'safari' } } })).sessionId}`; await call('POST', session + '/timeouts', { script: 300000 }); await call('POST', session + '/url', { url: page }); await sleep(2) }
 const run = js => call('POST', session + '/execute/async', { script: `const done = arguments[arguments.length - 1]; (async () => { ${js} })().then(v => done(v ?? 'ok'), e => done(e.name + ': ' + e.message))`, args: [] })
@@ -39,5 +41,5 @@ try {
   await open(); await sleep(5); const last = look('Safari started again')
   console.log('\n' + (last.length ? 'Left behind:\n' + last.map(l => `- ${l.bytes} bytes: ${l.path.replace(/\/folders\/[^/]+\/[^/]+\//, '/folders/.../').replace(/^.*\/CoreSimulator\/Devices\/[^/]+\//, 'the simulator: ')}`).join('\n') : 'Nothing was left behind.'))
   await call('DELETE', session).catch(() => {})
-} catch (e) { failed++; console.log('\nFAILED ' + e.message) }
+} catch (e) { failed++; console.log('\nFAILED ' + (e.message || e.code || e)) }
 driver.kill(); process.exit(failed ? 1 : 0)
