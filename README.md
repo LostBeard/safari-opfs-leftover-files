@@ -61,7 +61,13 @@ One run ([output](results/mac-update-51614724589.md)). Each `createWritable()` t
 - `close()` leaves the file, `abort()` does not.
 - Writing with `createSyncAccessHandle()` in a worker leaves nothing.
 - Two changes for WebKit are open as of 2026-12-24: [81100](https://github.com/WebKit/WebKit/pull/81100) (remove the file at `close()`) and [81101](https://github.com/WebKit/WebKit/pull/81101) (remove what earlier processes left).
-- Not measured: whether macOS clears that folder later by itself, for example when the Mac restarts, and other versions of Safari.
+- Not measured here: whether macOS clears that folder later by itself, for example when the Mac restarts, and other versions of Safari.
+
+### Getting the space back
+
+- **iPhone:** the author of [81100](https://github.com/WebKit/WebKit/pull/81100) found about 72 GB of such files on an iPhone with iOS 27.0.1, and writes that neither "Clear History and Website Data" nor a restart removes them, but "Clear Documents and Data" on Safari's own page in the storage settings does.
+- **Mac:** end Safari, then remove the files with these names in the folder above. That is what the workflow here does between its two measurements:
+  `sudo find /private/var/folders -type f -name "FileSystemWritableStream*" -print -delete`
 
 ## Writing without it
 
