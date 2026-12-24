@@ -1,4 +1,5 @@
 // Drives the real Safari with safaridriver on a Mac, and looks at the disk after each step: node measure.mjs [address] [MB]
+// UPDATE=1: a file that is there already gets 1 MB in its middle, three times, instead of whole files
 // IOS=1: Safari in an iPhone simulator, whose files lie on the Mac's disk
 import { spawn, execSync } from 'node:child_process'
 import http from 'node:http'
@@ -31,12 +32,18 @@ try {
   console.log('| After | Leftover files | Their size | Free space lost |\n|---|---|---|---|'); look('nothing yet')
   await step('a sync access handle in a worker', `return writeInWorker(${MB})`, MB * 1e6)
   await step('that file removed', 'return remove()', 'ok')
-  await step('createWritable, closed', `return writeWithCreateWritable(${MB})`, MB * 1e6)
-  await step('that file removed', 'return remove()', 'ok')
-  await step('createWritable again, closed', `return writeWithCreateWritable(${MB})`, MB * 1e6)
-  await step('that file removed', 'return remove()', 'ok')
-  await step('createWritable, aborted', `return writeWithCreateWritable(${MB}, 'abort')`, 0)
-  await step('that file removed', 'return remove()', 'ok')
+  if (process.env.UPDATE) {
+    await step(`a sync access handle in a worker again, the file stays`, `return writeInWorker(${MB})`, MB * 1e6); const times = []
+    for (let i = 1; i <= 3; i++) { const t = await run(`return updateInPlace(${MB})`); times.push(t); if (!t.startsWith('open')) failed++; await sleep(3); look(`createWritable({ keepExistingData: true }), 1 MB written, closed, ${i}`) }
+    await step('that file removed', 'return remove()', 'ok'); console.log('\n' + times.map((t, i) => `- update ${i + 1}: ${t}`).join('\n') + '\n')
+  } else {
+    await step('createWritable, closed', `return writeWithCreateWritable(${MB})`, MB * 1e6)
+    await step('that file removed', 'return remove()', 'ok')
+    await step('createWritable again, closed', `return writeWithCreateWritable(${MB})`, MB * 1e6)
+    await step('that file removed', 'return remove()', 'ok')
+    await step('createWritable, aborted', `return writeWithCreateWritable(${MB}, 'abort')`, 0)
+    await step('that file removed', 'return remove()', 'ok')
+  }
   await call('DELETE', session); sh(ios ? 'xcrun simctl terminate booted com.apple.mobilesafari' : 'killall Safari'); await sleep(8); look('Safari ended')
   await open(); await sleep(5); const last = look('Safari started again')
   console.log('\n' + (last.length ? 'Left behind:\n' + last.map(l => `- ${l.bytes} bytes: ${l.path.replace(/\/folders\/[^/]+\/[^/]+\//, '/folders/.../').replace(/^.*\/CoreSimulator\/Devices\/[^/]+\//, 'the simulator: ')}`).join('\n') : 'Nothing was left behind.'))

@@ -46,6 +46,18 @@ async function writeWithCreateWritable(megabytes, end = 'close') {
   return (await handle.getFile()).size
 }
 
+// 1 MB in the middle of a file that is there already; how long each step took
+async function updateInPlace(megabytes) {
+  const root = await navigator.storage.getDirectory()
+  const handle = await root.getFileHandle(NAME), data = piece(), at = Math.floor(megabytes / 2) * MB, t = [performance.now()]
+  const stream = await handle.createWritable({ keepExistingData: true }); t.push(performance.now())
+  await stream.write({ type: 'write', position: at, data }); t.push(performance.now())
+  await stream.close(); t.push(performance.now())
+  const file = await handle.getFile(), back = new Uint8Array(await file.slice(at, at + MB).arrayBuffer())
+  if (file.size !== megabytes * MB || !back.every((b, i) => b === data[i])) throw new Error(`the file is not right: ${file.size} bytes`)
+  return `open ${Math.round(t[1] - t[0])} ms, write ${Math.round(t[2] - t[1])} ms, close ${Math.round(t[3] - t[2])} ms`
+}
+
 // opened by name: Safari does not send a file handle to a worker
 const workerScript = `
   const MB = 1000 * 1000, NAME = 'leftover-test'; ${piece}
