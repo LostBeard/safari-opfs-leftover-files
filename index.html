@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Does Safari keep a second copy of every file? (OPFS createWritable)</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg: #ffffff; --fg: #1b1f24; --muted: #59636e; --code: #f6f8fa; --border: #d0d7de; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --code: #161b22; --border: #30363d; } }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; margin: 0 auto; max-width: 960px; padding: 16px; }
+  h1 { font-size: 1.5em; margin: 0.4em 0; }
+  .muted { color: var(--muted); }
+  code, pre { background: var(--code); border: 1px solid var(--border); border-radius: 6px; font: 13px/1.45 ui-monospace, Consolas, monospace; }
+  code { padding: 0 4px; }
+  pre { padding: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+  button, select { font: inherit; padding: 8px 16px; margin: 0 8px 8px 0; border-radius: 6px; border: 1px solid var(--border); background: var(--code); color: var(--fg); cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>Does Safari keep a second copy of every file?</h1>
+<p>A page writes a file to the origin private file system and removes it again. In Safari, a file written with <code>createWritable()</code> leaves its temporary file on the disk (<a href="https://bugs.webkit.org/show_bug.cgi?id=337393">WebKit bug 337393</a>).
+A page cannot see that. This one only does the writing: look at the disk before and after. <strong>Each run with createWritable can cost you that much space, and nothing on this page gives it back.</strong></p>
+<p>
+  <select id="size" aria-label="Size"><option value="5">5 MB</option><option value="50">50 MB</option><option value="200" selected>200 MB</option></select>
+  <button id="a">createWritable()</button><button id="b">createSyncAccessHandle() in a worker</button><button id="c">Remove the file</button>
+</p>
+<pre id="log" role="log"></pre>
+<p class="muted">How to look at the disk, and what was measured: <a href="https://github.com/LostBeard/safari-opfs-leftover-files">github.com/LostBeard/safari-opfs-leftover-files</a></p>
+<script>
+const MB = 1000 * 1000, NAME = 'leftover-test'
+
+// random bytes, so that nothing can compress or share them; 1 MB at a time
+function piece() {
+  const bytes = new Uint8Array(MB)
+  for (let at = 0; at < MB; at += 50000) crypto.getRandomValues(bytes.subarray(at, at + 50000))
+  return bytes
+}
+
+async function writeWithCreateWritable(megabytes, end = 'close') {
+  const root = await navigator.storage.getDirectory()
+  const handle = await root.getFileHandle(NAME, { create: true })
+  const stream = await handle.createWritable()
+  for (let i = 0; i < megabytes; i++) await stream.write(piece())
+  await stream[end]()
+  return (await handle.getFile()).size
+}
+
+// opened by name: Safari does not send a file handle to a worker
+const workerScript = `
+  const MB = 1000 * 1000, NAME = 'leftover-test'; ${piece}
+  onmessage = async ({ data: megabytes }) => {
+    try {
+      const root = await navigator.storage.getDirectory()
+      const file = await (await root.getFileHandle(NAME, { create: true })).createSyncAccessHandle()
+      file.truncate(0)
+      for (let i = 0; i < megabytes; i++) file.write(piece(), { at: i * MB })
+      file.flush()
+      file.close()
+      postMessage('')
+    } catch (e) { postMessage(e.name + ': ' + e.message) }
+  }`
+async function writeInWorker(megabytes) {
+  const worker = new Worker(URL.createObjectURL(new Blob([workerScript], { type: 'text/javascript' })))
+  const error = await new Promise(done => { worker.onmessage = e => done(e.data); worker.onerror = e => done(e.message); worker.postMessage(megabytes) })
+  worker.terminate()
+  if (error) throw new Error(error)
+  const root = await navigator.storage.getDirectory()
+  return (await (await root.getFileHandle(NAME)).getFile()).size
+}
+
+async function remove() { await (await navigator.storage.getDirectory()).removeEntry(NAME) }
+async function used() { return (await navigator.storage.estimate()).usage }
+
+const log = text => { document.getElementById('log').textContent += text + '\n' }
+async function step(name, run) {
+  for (const b of document.querySelectorAll('button')) b.disabled = true
+  const start = performance.now()
+  try { const size = await run(); log(`${name}: ${size === undefined ? 'done' : (size / MB) + ' MB in the file'}, ${Math.round(performance.now() - start)} ms; the page's own estimate: ${(await used() / MB).toFixed(1)} MB used`) }
+  catch (e) { log(`${name}: ${e.name}: ${e.message}`) }
+  for (const b of document.querySelectorAll('button')) b.disabled = false
+}
+const size = () => +document.getElementById('size').value
+document.getElementById('a').onclick = () => step(`createWritable, ${size()} MB`, () => writeWithCreateWritable(size()))
+document.getElementById('b').onclick = () => step(`sync access handle, ${size()} MB`, () => writeInWorker(size()))
+document.getElementById('c').onclick = () => step('removed', remove)
+log(navigator.userAgent)
+</script>
+</body>
+</html>

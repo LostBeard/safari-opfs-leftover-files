@@ -1,0 +1,28 @@
+name: Measure on a Mac
+on:
+  workflow_dispatch:
+    inputs:
+      mb:
+        description: MB a write
+        default: '200'
+  push:
+    branches: [main]
+    paths: [index.html, measure.mjs, .github/workflows/measure.yml]
+permissions:
+  contents: read
+jobs:
+  safari:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo safaridriver --enable
+      - name: Serve this folder on localhost
+        run: python3 -m http.server 8080 --bind 127.0.0.1 > /dev/null 2>&1 &
+      - name: Write, remove, and look at the disk
+        run: node measure.mjs http://localhost:8080/ ${{ inputs.mb || '200' }} | tee result.md && cat result.md >> "$GITHUB_STEP_SUMMARY"
+        shell: bash -o pipefail {0}
