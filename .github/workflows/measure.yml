@@ -18,7 +18,7 @@ jobs:
         include:
           - { name: Mac, os: macos-26 }
           - { name: Mac, os: macos-15 }
-          - { name: iPhone simulator, os: macos-26, ios: 1 }
+          - { name: iPhone simulator, os: macos-15, ios: 1 }
     name: ${{ matrix.name }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
