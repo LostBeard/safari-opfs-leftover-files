@@ -1,0 +1,17 @@
+name: A live page of ILGPU.ML on a Mac
+on:
+  push:
+    branches: [ml-live]
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo safaridriver --enable
+      - run: |
+          T="OpfsModelCache_DownloadsCachesAndServes OpfsModelCache_PutFromStreamStoresAndStaysJSSide OpfsModelCache_ResumesAPartialDownload OpfsModelCache_ListsRemovesAndClearsWithSizes OpfsModelCache_ADownloadWhoseWriterDiesKeepsItsPartsAndContinues OpfsModelCache_TwoTabsLoadOneModel OpfsModelCache_WaitsForTheTabThatLoads"
+          node live.mjs https://lostbeard.github.io/SpawnDev.ILGPU.ML/ $(for t in $T; do echo WebGPUTests.$t WasmTests.$t; done) | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash -o pipefail {0}
