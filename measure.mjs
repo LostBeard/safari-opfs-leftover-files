@@ -1,10 +1,11 @@
 // Drives the real Safari with safaridriver on a Mac, and looks at the disk after each step: node measure.mjs [address] [MB]
+// IOS=1: Safari in an iPhone simulator, whose files lie on the Mac's disk
 import { spawn, execSync } from 'node:child_process'
 const page = process.argv[2] ?? 'https://lostbeard.github.io/safari-opfs-leftover-files/', MB = +(process.argv[3] ?? 200), port = 4455
 const sh = c => { try { return execSync(c, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 }).trim() } catch (e) { return (e.stdout ?? '').trim() } }
 const sleep = s => new Promise(r => setTimeout(r, s * 1000))
 // where WebKit's network process keeps its temporary files, and Safari's website data
-const places = ['/private/var/folders', process.env.HOME + '/Library/Containers', process.env.HOME + '/Library/WebKit']
+const ios = !!process.env.IOS, places = ios ? [process.env.HOME + '/Library/Developer/CoreSimulator/Devices'] : ['/private/var/folders', process.env.HOME + '/Library/Containers', process.env.HOME + '/Library/WebKit']
 const leftovers = () => sh(`sudo find ${places.map(p => `"${p}"`).join(' ')} -type f -name "FileSystemWritableStream*" -exec stat -f "%z %N" {} + 2>/dev/null`).split('\n').filter(Boolean).map(l => ({ bytes: +l.split(' ')[0], path: l.slice(l.indexOf(' ') + 1) }))
 const free = () => { sh('sync'); return +sh(`df -k /System/Volumes/Data | tail -1 | awk '{print $4}'`) * 1024 }
 let before = 0
@@ -17,7 +18,7 @@ console.log(`${sh('sw_vers -productName')} ${sh('sw_vers -productVersion')} (${s
 const driver = spawn('safaridriver', ['-p', String(port)], { stdio: 'ignore' }); await sleep(2)
 const call = async (method, path, body) => { const r = await fetch(`http://localhost:${port}${path}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }), j = await r.json(); if (j.value?.error) throw new Error(`${j.value.error}: ${j.value.message}`); return j.value }
 let session
-const open = async () => { session = `/session/${(await call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'safari' } } })).sessionId}`; await call('POST', session + '/timeouts', { script: 300000 }); await call('POST', session + '/url', { url: page }); await sleep(2) }
+const open = async () => { session = `/session/${(await call('POST', '/session', { capabilities: { alwaysMatch: ios ? { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceType': 'iPhone' } : { browserName: 'safari' } } })).sessionId}`; await call('POST', session + '/timeouts', { script: 300000 }); await call('POST', session + '/url', { url: page }); await sleep(2) }
 const run = js => call('POST', session + '/execute/async', { script: `const done = arguments[arguments.length - 1]; (async () => { ${js} })().then(v => done(v ?? 'ok'), e => done(e.name + ': ' + e.message))`, args: [] })
 let failed = 0
 const step = async (what, js, want) => { const r = await run(js); if (want !== undefined && r !== want) { failed++; console.log(`| ${what}: FAILED, ${JSON.stringify(r)} | | | |`); return } await sleep(3); return look(what) }
@@ -32,9 +33,9 @@ try {
   await step('that file removed', 'return remove()', 'ok')
   await step('createWritable, aborted', `return writeWithCreateWritable(${MB}, 'abort')`, 0)
   await step('that file removed', 'return remove()', 'ok')
-  await call('DELETE', session); sh('killall Safari'); await sleep(8); look('Safari ended')
+  await call('DELETE', session); sh(ios ? 'xcrun simctl terminate booted com.apple.mobilesafari' : 'killall Safari'); await sleep(8); look('Safari ended')
   await open(); await sleep(5); const last = look('Safari started again')
-  console.log('\n' + (last.length ? 'Left behind:\n' + last.map(l => `- ${l.bytes} bytes: ${l.path.replace(/\/folders\/[^/]+\/[^/]+\//, '/folders/.../')}`).join('\n') : 'Nothing was left behind.'))
+  console.log('\n' + (last.length ? 'Left behind:\n' + last.map(l => `- ${l.bytes} bytes: ${l.path.replace(/\/folders\/[^/]+\/[^/]+\//, '/folders/.../').replace(/^.*\/CoreSimulator\/Devices\/[^/]+\//, 'the simulator: ')}`).join('\n') : 'Nothing was left behind.'))
   await call('DELETE', session).catch(() => {})
 } catch (e) { failed++; console.log('\nFAILED ' + e.message) }
 driver.kill(); process.exit(failed ? 1 : 0)

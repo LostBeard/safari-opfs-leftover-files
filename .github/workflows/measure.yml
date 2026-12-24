@@ -15,12 +15,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-15]
+        include:
+          - { name: Mac, os: macos-26 }
+          - { name: Mac, os: macos-15 }
+          - { name: iPhone simulator, os: macos-26, ios: 1 }
+    name: ${{ matrix.name }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      IOS: ${{ matrix.ios }}
     steps:
       - uses: actions/checkout@v5
       - run: sudo safaridriver --enable
+      - name: Start an iPhone
+        if: matrix.ios
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c "import sys,json; d=json.load(sys.stdin)['devices']; print([x['udid'] for r in sorted(d) if 'iOS' in r for x in d[r] if x['name'].startswith('iPhone')][-1])")
+          xcrun simctl boot $id && xcrun simctl bootstatus $id -b | tail -1 && xcrun simctl list devices booted
       - name: Serve this folder on localhost
         run: python3 -m http.server 8080 --bind 127.0.0.1 > /dev/null 2>&1 &
       - name: Write, remove, and look at the disk
