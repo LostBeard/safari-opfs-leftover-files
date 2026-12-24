@@ -27,10 +27,32 @@ Safari 27.2 on macOS 15.8.3, driven by `safaridriver` on a GitHub runner, 200 MB
 | `createWritable()`, aborted | 2 | 400 MB |
 | Safari ended, and started again | 2 | 400 MB |
 
-Two runs gave the same numbers of files and bytes ([first](results/mac-51596170270.md), [second](results/mac-51599445748.md)). The free space on the disk goes down with them: right after the first `close()` 408 MB were gone in one run and 471 MB in the other,
+Three runs gave the same numbers of files and bytes ([first](results/mac-51596170270.md), [second](results/mac-51599445748.md), [third](results/mac-51614724589.md)). The free space on the disk goes down with them: right after the first `close()` 408, 471 and 412 MB were gone
 for a file of 200 MB. Other programs on the runner write too, so the free space is less exact than the files.
 
-The files are here:
+### A small change costs the whole file
+
+A page that changes a file bit by bit is hit much harder. The file of 200 MB is there already, and three times 1 MB is written in its middle:
+
+```js
+const stream = await handle.createWritable({ keepExistingData: true })
+await stream.write({ type: 'write', position: 100_000_000, data })     // 1 MB
+await stream.close()                                                   // 200 MB more stay on the disk
+```
+
+| After | Leftover files | Their size | Free space lost, with the file itself |
+|---|---|---|---|
+| the file of 200 MB, written in a worker | 0 | 0 | 224 MB |
+| **1 MB changed** | **1** | **200 MB** | 443 MB |
+| **1 MB changed again** | **2** | **400 MB** | 682 MB |
+| **1 MB changed again** | **3** | **600 MB** | 883 MB |
+| the file removed | 3 | 600 MB | 683 MB |
+| Safari ended, and started again | 3 | 600 MB | 732 MB |
+
+One run ([output](results/mac-update-51614724589.md)). Each `createWritable()` took 219 to 362 ms, because the file is copied there. A page that appends to a file, or stores a download piece by piece, loses the size the file has at that moment with every `close()`.
+
+### Where they are
+
 
 ```
 /private/var/folders/.../T/com.apple.WebKit.Networking+com.apple.Safari/FileSystemWritableStream??????
@@ -72,6 +94,8 @@ On a Mac, with Remote Automation switched on in Safari's developer settings (or 
 ```
 node measure.mjs https://lostbeard.github.io/safari-opfs-leftover-files/ 200
 ```
+
+With `UPDATE=1` in front it measures the small changes.
 
 By hand: run the test page, and look with
 
