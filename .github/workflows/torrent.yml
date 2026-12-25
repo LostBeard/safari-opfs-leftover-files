@@ -1,0 +1,19 @@
+name: A torrent in Safari on a Mac
+on:
+  push:
+    branches: [webtorrent-live]
+permissions:
+  contents: read
+jobs:
+  torrent:
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ["Sintel", "Big Buck Bunny"]
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo safaridriver --enable
+      - run: node torrent.mjs https://lostbeard.github.io/SpawnDev.WebTorrent/torrents "${{ matrix.name }}" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash -o pipefail {0}
